@@ -1,0 +1,159 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Gemeente Aalsmeer public citizen portal (Standard edition `(default)`
+// Cloud Firestore database, no Firebase Auth sign-in required for citizens;
+// administrative reads/updates happen via trusted backend / Admin SDK).
+//
+// Collection: afspraken
+// Document ID: auto-generated
+// Access: write-only (create) for citizens; read/update/delete denied (AVG/GDPR PII protection)
+// Fields:
+//   - product: string (required, 1..120 chars) - Selected town-hall service/product
+//   - slot: string (required, 1..60 chars) - Selected appointment date/time slot
+//   - name: string (required, 2..100 chars, PII) - Citizen full name
+//   - email: string (required, 5..150 chars, valid email format, PII) - Confirmation email
+//   - code: string (required, 13 chars, matches ^AAL-2026-[0-9]{4}$) - Reservation reference
+//   - createdAt: timestamp (required, immutable, must equal request.time) - Server timestamp
+//
+// Collection: meldingen
+// Document ID: auto-generated
+// Access: public get & bounded list (limit <= 25), create for citizens; update/delete denied
+// Fields (zero PII):
+//   - category: string (required, 1..100 chars) - Issue category
+//   - kern: string (required, 1..80 chars) - Village / district (kern)
+//   - location: string (required, 3..140 chars) - Street name or public location
+//   - description: string (required, 5..600 chars) - Short issue description
+//   - code: string (required, 13 chars, matches ^MLD-2026-[0-9]{4}$) - Report reference
+//   - status: string (required, must equal 'Ontvangen') - Initial workflow status
+//   - createdAt: timestamp (required, immutable, must equal request.time) - Server timestamp
+//
+// Collection: page_feedback
+// Document ID: auto-generated
+// Access: write-only (create) for citizens; read/update/delete denied
+// Fields:
+//   - page: string (required, 1..40 chars) - Portal page identifier
+//   - helpful: bool (required) - Whether the citizen found the page helpful
+//   - createdAt: timestamp (required, immutable, must equal request.time) - Server timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Enforce exact schema: all required fields present and no extraneous fields
+    function hasExactFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    // Validate string type and bounded length (prevents DoS / 1MB payloads)
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    // Validate email string length and basic format
+    function isValidEmail(email) {
+      return isValidString(email, 5, 150) &&
+             email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // Enforce server-generated timestamp to prevent backdating/future-dating
+    function isServerTimestamp(value) {
+      return value is timestamp && value == request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidAfspraak(data) {
+      return hasExactFields(data, [
+               'product',
+               'slot',
+               'name',
+               'email',
+               'code',
+               'createdAt'
+             ]) &&
+             isValidString(data.product, 1, 120) &&
+             isValidString(data.slot, 1, 60) &&
+             isValidString(data.name, 2, 100) &&
+             isValidEmail(data.email) &&
+             isValidString(data.code, 13, 13) &&
+             data.code.matches('^AAL-2026-[0-9]{4}$') &&
+             isServerTimestamp(data.createdAt);
+    }
+
+    function isValidMelding(data) {
+      return hasExactFields(data, [
+               'category',
+               'kern',
+               'location',
+               'description',
+               'code',
+               'status',
+               'createdAt'
+             ]) &&
+             isValidString(data.category, 1, 100) &&
+             isValidString(data.kern, 1, 80) &&
+             isValidString(data.location, 3, 140) &&
+             isValidString(data.description, 5, 600) &&
+             isValidString(data.code, 13, 13) &&
+             data.code.matches('^MLD-2026-[0-9]{4}$') &&
+             data.status is string &&
+             data.status == 'Ontvangen' &&
+             isServerTimestamp(data.createdAt);
+    }
+
+    function isValidPageFeedback(data) {
+      return hasExactFields(data, [
+               'page',
+               'helpful',
+               'createdAt'
+             ]) &&
+             isValidString(data.page, 1, 40) &&
+             data.helpful is bool &&
+             isServerTimestamp(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private citizen town-hall appointments (contains PII — strict AVG/GDPR lockdown)
+    match /afspraken/{appointmentId} {
+      allow read, update, delete: if false;
+      allow create: if isValidAfspraak(request.resource.data);
+    }
+
+    // Public-space issue reports (zero PII — live community feed)
+    match /meldingen/{reportId} {
+      allow get: if true;
+      allow list: if request.query.limit is int &&
+                     request.query.limit > 0 &&
+                     request.query.limit <= 25;
+      allow create: if isValidMelding(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Anonymous page helpfulness feedback
+    match /page_feedback/{feedbackId} {
+      allow read, update, delete: if false;
+      allow create: if isValidPageFeedback(request.resource.data);
+    }
+
+    // Default deny catch-all for any other collection or subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
