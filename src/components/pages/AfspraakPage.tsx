@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { AFSPRAAK_PRODUCTS, AFSPRAAK_SLOTS } from '../../data/portalData'
+import { createAppointment } from '../../lib/firestoreService'
 import type { PageId } from '../../types'
 import { SubpageHeader } from '../SubpageHeader'
 
@@ -20,6 +21,8 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [touched, setTouched] = useState({ name: false, email: false })
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   const productId = useId()
@@ -33,12 +36,15 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
   const emailInvalid =
     touched.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const isNameOk = name.trim().length >= 2
-    const isEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+    const trimmedName = name.trim()
+    const trimmedEmail = email.trim()
+    const isNameOk = trimmedName.length >= 2
+    const isEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 
     setTouched({ name: true, email: true })
+    setSubmitError(null)
 
     if (!isNameOk) {
       document.getElementById(nameId)?.focus()
@@ -50,12 +56,31 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
     }
 
     const code = `AAL-2026-${Math.floor(1000 + Math.random() * 9000)}`
-    setConfirmation({
-      name: name.trim(),
-      product,
-      slot: selectedSlot,
-      code,
-    })
+    setSubmitting(true)
+    try {
+      await createAppointment({
+        product,
+        slot: selectedSlot,
+        name: trimmedName,
+        email: trimmedEmail,
+        code,
+      })
+      setConfirmation({
+        name: trimmedName,
+        product,
+        slot: selectedSlot,
+        code,
+      })
+      setName('')
+      setEmail('')
+      setTouched({ name: false, email: false })
+    } catch {
+      setSubmitError(
+        'Het opslaan van uw afspraak is helaas niet gelukt. Probeer het nogmaals of bel 0297 38 75 75.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -88,7 +113,8 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
                 id={productId}
                 value={product}
                 onChange={(e) => setProduct(e.target.value)}
-                className="min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary"
+                disabled={submitting}
+                className="min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary disabled:opacity-60"
               >
                 {AFSPRAAK_PRODUCTS.map((item) => (
                   <option key={item} value={item}>
@@ -109,9 +135,10 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
                     <button
                       key={slot}
                       type="button"
+                      disabled={submitting}
                       aria-pressed={isSelected}
                       onClick={() => setSelectedSlot(slot)}
-                      className={`min-h-[44px] cursor-pointer rounded-md border-[1.5px] px-2.5 py-2.5 font-heading text-[0.86rem] font-semibold transition-colors ${
+                      className={`min-h-[44px] cursor-pointer rounded-md border-[1.5px] px-2.5 py-2.5 font-heading text-[0.86rem] font-semibold transition-colors disabled:opacity-60 ${
                         isSelected
                           ? 'border-brand-magenta bg-brand-magenta text-white'
                           : 'border-border-strong bg-white text-ink-primary hover:border-brand-magenta hover:bg-brand-magenta-tint'
@@ -137,13 +164,15 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
                 autoComplete="name"
                 required
                 minLength={2}
+                maxLength={100}
+                disabled={submitting}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onBlur={() => setTouched((prev) => ({ ...prev, name: true }))}
                 aria-invalid={nameInvalid ? 'true' : 'false'}
                 aria-describedby={nameInvalid ? nameErrorId : undefined}
                 placeholder="Bijvoorbeeld Sanne de Vries"
-                className="civic-field-input min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary"
+                className="civic-field-input min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary disabled:opacity-60"
               />
               {nameInvalid && (
                 <p
@@ -176,6 +205,8 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
                 type="email"
                 autoComplete="email"
                 required
+                maxLength={150}
+                disabled={submitting}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
@@ -184,7 +215,7 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
                   emailInvalid ? `${emailHintId} ${emailErrorId}` : emailHintId
                 }
                 placeholder="naam@voorbeeld.nl"
-                className="civic-field-input min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary"
+                className="civic-field-input min-h-[46px] w-full rounded-md border-[1.5px] border-border-strong bg-white px-3.5 py-2.5 font-body text-base text-ink-primary disabled:opacity-60"
               />
               {emailInvalid && (
                 <p
@@ -201,10 +232,23 @@ export function AfspraakPage({ onNavigate }: AfspraakPageProps) {
 
             <button
               type="submit"
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-md bg-brand-magenta px-6 py-3 font-heading text-[0.95rem] font-semibold text-white transition-colors hover:bg-brand-magenta-dark"
+              disabled={submitting}
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-md bg-brand-magenta px-6 py-3 font-heading text-[0.95rem] font-semibold text-white transition-colors hover:bg-brand-magenta-dark disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Afspraak bevestigen
+              {submitting ? 'Afspraak opslaan...' : 'Afspraak bevestigen'}
             </button>
+
+            {submitError && (
+              <div
+                role="alert"
+                className="mt-5 rounded-lg border border-[#F3C4C3] border-l-[5px] border-l-status-error bg-status-error-bg p-4 text-[0.92rem] text-ink-primary"
+              >
+                <strong className="font-heading text-status-error">
+                  Fout bij opslaan:
+                </strong>{' '}
+                {submitError}
+              </div>
+            )}
 
             {confirmation && (
               <div

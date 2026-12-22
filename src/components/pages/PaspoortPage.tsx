@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PASPOORT_FAQS } from '../../data/portalData'
+import { submitPageFeedback } from '../../lib/firestoreService'
 import type { PageId } from '../../types'
 import { FaqAccordion } from '../FaqAccordion'
 import { SubpageHeader } from '../SubpageHeader'
@@ -28,6 +29,23 @@ const STEPS = [
 
 export function PaspoortPage({ onNavigate }: PaspoortPageProps) {
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null)
+  const [savingFeedback, setSavingFeedback] = useState(false)
+
+  async function handleFeedback(helpful: boolean) {
+    setSavingFeedback(true)
+    try {
+      await submitPageFeedback('paspoort', helpful)
+    } catch {
+      // Keep confirmation friendly even if offline
+    } finally {
+      setSavingFeedback(false)
+      setFeedbackMessage(
+        helpful
+          ? 'Bedankt! Fijn dat deze informatie u verder heeft geholpen.'
+          : 'Bedankt voor uw signaal. We gebruiken uw feedback om aalsmeer.nl te verbeteren.',
+      )
+    }
+  }
 
   return (
     <div>
@@ -115,23 +133,17 @@ export function PaspoortPage({ onNavigate }: PaspoortPageProps) {
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setFeedbackMessage(
-                          'Bedankt! Fijn dat deze informatie u verder heeft geholpen.',
-                        )
-                      }
-                      className="min-h-[38px] cursor-pointer rounded-md border-2 border-water-blue bg-white px-4 py-1.5 font-heading text-[0.9rem] font-semibold text-water-blue transition-colors hover:bg-water-blue-tint"
+                      disabled={savingFeedback}
+                      onClick={() => handleFeedback(true)}
+                      className="min-h-[38px] cursor-pointer rounded-md border-2 border-water-blue bg-white px-4 py-1.5 font-heading text-[0.9rem] font-semibold text-water-blue transition-colors hover:bg-water-blue-tint disabled:opacity-60"
                     >
                       Ja
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setFeedbackMessage(
-                          'Bedankt voor uw signaal. We gebruiken uw feedback om aalsmeer.nl te verbeteren.',
-                        )
-                      }
-                      className="min-h-[38px] cursor-pointer rounded-md border-2 border-water-blue bg-white px-4 py-1.5 font-heading text-[0.9rem] font-semibold text-water-blue transition-colors hover:bg-water-blue-tint"
+                      disabled={savingFeedback}
+                      onClick={() => handleFeedback(false)}
+                      className="min-h-[38px] cursor-pointer rounded-md border-2 border-water-blue bg-white px-4 py-1.5 font-heading text-[0.9rem] font-semibold text-water-blue transition-colors hover:bg-water-blue-tint disabled:opacity-60"
                     >
                       Nee
                     </button>
